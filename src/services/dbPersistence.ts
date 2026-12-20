@@ -67,6 +67,7 @@ function sessionToRow(userId: string, tenantId: string, s: RunSession) {
     tenant_id: tenantId,
     user_id: userId,
     user_input: s.userInput || '',
+    keyword: s.keyword?.trim() || null,
     status: s.status,
     current_step_index: s.currentStepIndex,
     step_outputs: s.stepOutputs || {},
@@ -84,6 +85,7 @@ function rowToSession(r: any): RunSession {
     id: r.id,
     projectId: r.project_id,
     userInput: r.user_input,
+    keyword: r.keyword ?? '',
     status: r.status,
     currentStepIndex: r.current_step_index,
     stepOutputs: r.step_outputs || {},
@@ -145,7 +147,13 @@ export async function deleteUserProject(_userId: string, tenantId: string, proje
 // Sessions -------------------------------------------------------------------
 
 export async function saveUserSession(userId: string, tenantId: string, session: RunSession): Promise<void> {
-  const { error } = await supabase.from('sessions').upsert(sessionToRow(userId, tenantId, session));
+  const row = sessionToRow(userId, tenantId, session);
+  let { error } = await supabase.from('sessions').upsert(row);
+  // Before migration 0010 runs there is no "keyword" column: save the run without it rather than fail.
+  if (error && /keyword/i.test(error.message || '')) {
+    const { keyword: _keyword, ...withoutKeyword } = row;
+    ({ error } = await supabase.from('sessions').upsert(withoutKeyword));
+  }
   if (error) throw error;
 }
 

@@ -118,7 +118,7 @@ export const ExecutionStudio: React.FC<ExecutionStudioProps> = ({
   }, [currentSession.id]);
 
   const updateSession = (session: RunSession) => {
-    onUpdateSession({ ...session, research: researchRef.current });
+    onUpdateSession({ ...session, research: researchRef.current, keyword: focusKeyword.trim() });
   };
 
   // "Research again" skips reuse of earlier research for the next run.
@@ -209,6 +209,7 @@ export const ExecutionStudio: React.FC<ExecutionStudioProps> = ({
     }
   };
   const [inputTopic, setInputTopic] = useState(currentSession.userInput || '');
+  const [focusKeyword, setFocusKeyword] = useState(currentSession.keyword || '');
   const [selectedStepId, setSelectedStepId] = useState<string>(
     project.steps[0]?.id || ''
   );
@@ -289,6 +290,7 @@ export const ExecutionStudio: React.FC<ExecutionStudioProps> = ({
             (modelCatalog.approvedReferenceCheck === false ? undefined : research?.approvedReferences) ?? research?.sources ?? [],
           brief: research?.brief,
           topic: research?.topic,
+          keyword: focusKeyword.trim() || undefined,
           approvedSources: research?.approvedReferences ? research.approvedSources : undefined,
         }),
       });
@@ -364,6 +366,7 @@ export const ExecutionStudio: React.FC<ExecutionStudioProps> = ({
             temperature: step.temperature,
             guidelines: guidelines ? guidelinePayload(guidelines) : undefined,
             targetWordCount: project.targetWordCount,
+            keyword: focusKeyword.trim() || undefined,
             research: research && {
               brief: research.brief,
               sources: research.sources,
@@ -1089,6 +1092,27 @@ export const ExecutionStudio: React.FC<ExecutionStudioProps> = ({
             placeholder="Type your blog topic, core idea, outline notes, or brief here... (e.g., 'Why Rust and WebAssembly are revolutionizing Cloud Infrastructure in 2026')"
             className="w-full text-sm px-4 py-3 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/90 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-slate-300 dark:focus:ring-slate-600 leading-relaxed resize-y"
           />
+
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+            <label htmlFor="focus-keyword" className="text-xs font-semibold text-slate-700 dark:text-slate-300 shrink-0">
+              Focus keyword
+            </label>
+            <input
+              id="focus-keyword"
+              type="text"
+              value={focusKeyword}
+              disabled={isRunning}
+              onChange={(e) => setFocusKeyword(e.target.value)}
+              onBlur={() => {
+                if ((currentSession.keyword || '') !== focusKeyword.trim()) onUpdateSession({ ...currentSession, keyword: focusKeyword.trim() });
+              }}
+              placeholder="Optional, e.g. forceps delivery recovery"
+              className="flex-1 min-w-0 text-sm px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/90 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-slate-300 dark:focus:ring-slate-600"
+            />
+          </div>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 -mt-1">
+            Used word for word in a natural sentence in the second paragraph of Final Thoughts.
+          </p>
 
           {!user && (
             <p className="text-xs text-amber-700 dark:text-amber-300 flex items-center gap-1.5">

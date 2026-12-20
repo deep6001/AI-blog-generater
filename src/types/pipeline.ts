@@ -179,6 +179,8 @@ export interface RunSession {
   id: string;
   projectId: string;
   userInput: string;
+  /** Focus keyword the article must use in the second paragraph of Final Thoughts. */
+  keyword?: string;
   status: 'idle' | 'running' | 'paused' | 'completed' | 'failed';
   currentStepIndex: number;
   stepOutputs: Record<string, StepOutputRecord>;

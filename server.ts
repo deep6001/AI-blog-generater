@@ -150,7 +150,7 @@ app.post('/api/research', requireUser, async (req, res) => {
 });
 
 app.post('/api/generate-step', requireUser, async (req, res) => {
-  const { prompt, systemInstruction, temperature = 0.7, research, guidelines, targetWordCount, model } = req.body;
+  const { prompt, systemInstruction, temperature = 0.7, research, guidelines, targetWordCount, model, keyword } = req.body;
   if (!prompt || typeof prompt !== 'string') {
     res.status(400).json({ error: 'Missing prompt parameter.' });
     return;
@@ -164,7 +164,10 @@ app.post('/api/generate-step', requireUser, async (req, res) => {
   const fullPrompt =
     prompt +
     (profile ? guidelinesContext(profile, Number(targetWordCount) || 0) : '') +
-    (hasResearch ? researchContext(research) : '');
+    (hasResearch ? researchContext(research) : '') +
+    (typeof keyword === 'string' && keyword.trim()
+      ? `\n\n## Focus keyword\nIf you write the Final Thoughts section, use the focus keyword "${keyword.trim()}" word for word, in a natural sentence, in its second paragraph.`
+      : '');
 
   try {
     const { text, usage } = await generate(info, {
@@ -220,7 +223,7 @@ app.post('/api/qa-review', requireUser, async (req, res) => {
 
 // Final check: compare the finished article with the sample template and word range, and correct it.
 app.post('/api/finalize', requireUser, async (req, res) => {
-  const { article, guidelines, targetWordCount, sources, approvedSources, model, brief, topic } = req.body;
+  const { article, guidelines, targetWordCount, sources, approvedSources, model, brief, topic, keyword } = req.body;
   if (!article || typeof article !== 'string') {
     res.status(400).json({ error: 'Missing article.' });
     return;
@@ -240,6 +243,7 @@ app.post('/api/finalize', requireUser, async (req, res) => {
   // Real articles are always held to an evidence bar: the sample's, or a sensible default.
   spec.evidence ??= DEFAULT_EVIDENCE;
   spec.mustCover = checklistFromBrief(typeof brief === 'string' ? brief : '');
+  spec.focusKeyword = typeof keyword === 'string' ? keyword.trim().slice(0, 120) : '';
   spec.topic = typeof topic === 'string' ? topic : '';
   const validSources = Array.isArray(sources)
     ? sources
@@ -281,6 +285,7 @@ app.post('/api/finalize', requireUser, async (req, res) => {
         voice: spec.voice,
         evidence: spec.evidence,
         checklist: spec.mustCover,
+        focusKeyword: spec.focusKeyword,
         research: typeof brief === 'string' ? brief.slice(0, 16000) : undefined,
       };
       const built = await buildFromBlueprint(

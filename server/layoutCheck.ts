@@ -30,6 +30,8 @@ export interface LayoutSpec {
   voice?: Voice | null;
   /** The sample's use of figures and named guidance; the live final check falls back to a default bar. */
   evidence?: Evidence | null;
+  /** Focus keyword that must appear in the second paragraph of Final Thoughts. */
+  focusKeyword?: string;
   /** Questions the research says the article must answer, and the topic (to ignore its own words). */
   mustCover?: string[];
   topic?: string;
@@ -536,6 +538,8 @@ export function checkLayout(markdown: string, spec: LayoutSpec): LayoutReport {
   }
 
   issues.push(...contentIssues(markdown, spec.typicalParaWords));
+  const keyword = focusKeywordIssue(markdown, spec.focusKeyword);
+  if (keyword) issues.push(keyword);
   const coverage = coverageIssue(markdown, spec.mustCover || [], spec.topic);
   if (coverage) issues.push(coverage);
   if (spec.evidence) issues.push(...evidenceIssues(markdown, spec.evidence));
@@ -665,6 +669,22 @@ export function contentIssues(markdown: string, typicalParaWords = 0): string[] 
     }
   }
   return issues;
+}
+
+/** Plain text of a paragraph: links and bold markers removed, so "[keyword](url)" still counts. */
+const plainText = (t: string) => t.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/\*\*/g, '').replace(/\s+/g, ' ');
+
+/** The focus keyword must appear word for word in the second paragraph of Final Thoughts (or its only one). */
+export function focusKeywordIssue(markdown: string, keyword?: string): string | null {
+  const k = keyword?.trim();
+  if (!k) return null;
+  const section = markdown.replace(/\r\n/g, '\n').match(/^##\s+Final Thoughts[^\n]*\n([\s\S]*?)(?=^##\s|(?![\s\S]))/im)?.[1];
+  if (section === undefined) return null;
+  const paras = section.split(/\n\s*\n/).map((p) => p.trim()).filter((p) => p && !/^(#|\||[-*+]\s)/.test(p));
+  const target = paras[1] ?? paras[0] ?? '';
+  const norm = (t: string) => plainText(t).toLowerCase().replace(/[’']/g, "'");
+  if (norm(target).includes(norm(k))) return null;
+  return `Use the focus keyword "${k}" word for word, in a natural sentence, in the second paragraph of Final Thoughts. Keep the rest of that paragraph's meaning and length.`;
 }
 
 /** Instructions for one correction pass. */
