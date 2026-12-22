@@ -70,3 +70,34 @@ export function voiceIssue(markdown: string, target: Voice | null): string | nul
     .map((h) => `"${h}"`)
     .join('; ')}${sections.length > 10 ? ` and ${sections.length - 10} more` : ''}.`;
 }
+
+/** Every section must speak to the reader at least this many times ("you", "your", "you're"...). */
+export const YOU_PER_SECTION = 4;
+
+/** "you/your" uses per section: the introduction and every ## section except References. */
+export function youCounts(markdown: string): { section: string; count: number }[] {
+  const out: { section: string; count: number }[] = [];
+  markdown
+    .replace(/\r\n/g, '\n')
+    .split(/^(?=##\s)/m)
+    .forEach((part, i) => {
+      const section = i === 0 ? 'Introduction' : part.match(/^##\s+(.+)$/m)?.[1]?.trim() || '';
+      if (!section || /^References\b/i.test(section)) return;
+      const body = i === 0 ? part.replace(/^#\s+.*$/m, '') : part.replace(/^##\s+.*$/m, '');
+      if (!wordCount(body)) return;
+      out.push({ section, count: (body.match(YOU) || []).length });
+    });
+  return out;
+}
+
+export const youSectionRule = (min = YOU_PER_SECTION) =>
+  `Address the reader as "you"/"your" at least ${min} times in EVERY section: the introduction, each section, Myth vs Fact, Key Takeaways, FAQs and Final Thoughts (not References). Use it naturally (e.g. "you may notice", "your surgeon may suggest", "if you have had..."), never as filler.`;
+
+/** Sections that use "you/your" fewer than the minimum. */
+export function youSectionIssue(markdown: string, min = YOU_PER_SECTION): string | null {
+  const few = youCounts(markdown).filter((c) => c.count < min);
+  if (!few.length) return null;
+  return `Address the reader as "you"/"your" at least ${min} times in every section. Too few in: ${few
+    .map((c) => `"${c.section}" (${c.count})`)
+    .join(', ')}. Rephrase existing sentences to speak to the reader (e.g. "you may notice", "your surgeon may suggest"), keeping their facts and length; do not add filler sentences.`;
+}

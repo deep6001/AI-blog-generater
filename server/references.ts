@@ -1,6 +1,7 @@
 import { addUsage, webSearch, type ModelInfo, type Usage, type WebSource } from './llm';
 import { metaFromHtml, withCitations, type CitationMeta } from './citations';
 import { findPubmedStudies } from './pubmed';
+import { ncbiGet } from './ncbi';
 
 /** A page on one of the client's approved sites that was checked to cover the topic. */
 export interface ApprovedReference extends WebSource {
@@ -66,6 +67,89 @@ export function isApproved(url: string, approved: string[]): boolean {
   const { domains, prefixes } = parseApproved(approved);
   const n = normUrl(url);
   return domains.some((d) => host === d || host.endsWith(`.${d}`)) || prefixes.some((p) => n === p || n.startsWith(`${p}/`));
+}
+
+/** The approved-list entry (site or page) a URL belongs to, or null. */
+export function siteOf(url: string, approved: string[]): string | null {
+  return approved.find((a) => a.trim() && isApproved(url, [a])) ?? null;
+}
+
+/** Turns an Elsevier link-resolver URL into the ScienceDirect article page. */
+const elsevierToScienceDirect = (url: string) =>
+  url.replace(/^https?:\/\/linkinghub\.elsevier\.com\/retrieve\/pii\/([^/?#]+).*$/i, 'https://www.sciencedirect.com/science/article/pii/$1');
+
+/**
+ * Other places the same PubMed studies can be read: their free PMC full text and the publisher's page
+ * (found from the DOI). Free NCBI and doi.org look-ups, no paid search. Keyed by PubMed URL.
+ */
+export async function studyLinks(pubmedUrls: string[], signal?: AbortSignal): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>();
+  const ids = pubmedUrls.map((u) => u.match(/pubmed\.ncbi\.nlm\.nih\.gov\/(\d+)/)?.[1]).filter(Boolean) as string[];
+  if (!ids.length) return out;
+  try {
+    const res = await ncbiGet('esummary.fcgi', { db: 'pubmed', id: [...new Set(ids)].join(','), retmode: 'json' }, signal);
+    const result = res ? (await res.json())?.result || {} : {};
+    await Promise.all(
+      ids.map(async (id) => {
+        const articleIds: { idtype: string; value: string }[] = result[id]?.articleids || [];
+        const links: string[] = [];
+        const pmc = articleIds.find((a) => a.idtype === 'pmc')?.value;
+        if (pmc) links.push(`https://pmc.ncbi.nlm.nih.gov/articles/${pmc}/`);
+        const doi = articleIds.find((a) => a.idtype === 'doi')?.value;
+        if (doi) {
+          try {
+            const r = await fetch(`https://doi.org/api/handles/${encodeURIComponent(doi).replace(/%2F/g, '/')}?type=URL`, { signal });
+            const target = r.ok ? (await r.json())?.values?.find((v: any) => v.type === 'URL')?.data?.value : undefined;
+            if (typeof target === 'string' && /^https?:\/\//.test(target)) links.push(elsevierToScienceDirect(target));
+          } catch {
+            /* best effort */
+          }
+        }
+        out.set(`https://pubmed.ncbi.nlm.nih.gov/${id}/`, links);
+      })
+    );
+  } catch {
+    /* best effort */
+  }
+  return out;
+}
+
+/**
+ * Orders references so each approved site supplies one before any site supplies a second, moving a
+ * study to its PMC or publisher page when that is what lets another approved site be represented.
+ */
+export function spreadAcrossSites<T extends { url: string; citation?: string }>(
+  refs: T[],
+  approved: string[],
+  alternates: Map<string, string[]> = new Map()
+): T[] {
+  const sites = [...new Set(approved.map((a) => a.trim()).filter(Boolean))];
+  const options = refs.map((r) => [r.url, ...(alternates.get(r.url) || [])].filter((u) => siteOf(u, sites)));
+  const used = new Set<number>();
+  const out: T[] = [];
+  const take = (i: number, url: string) => {
+    used.add(i);
+    const r = refs[i];
+    out.push(url === r.url ? r : { ...r, url, citation: r.citation?.replace(/Available at:\s*\S+\s*$/, `Available at: ${url}`) });
+  };
+  // Rounds: one reference per site per round, so all sites are used before any is used twice.
+  for (let progress = true; progress; ) {
+    progress = false;
+    for (const site of sites) {
+      // Prefer a study whose own link is on this site; otherwise move one that has a copy there,
+      // choosing the one with the fewest other options so it does not starve another site.
+      const candidates = refs
+        .map((_, i) => i)
+        .filter((i) => !used.has(i) && options[i].some((u) => siteOf(u, sites) === site))
+        .sort((a, b) => Number(siteOf(refs[b].url, sites) === site) - Number(siteOf(refs[a].url, sites) === site) || options[a].length - options[b].length);
+      if (!candidates.length) continue;
+      const i = candidates[0];
+      take(i, options[i].find((u) => siteOf(u, sites) === site)!);
+      progress = true;
+    }
+  }
+  refs.forEach((r, i) => !used.has(i) && out.push(r));
+  return out;
 }
 
 /** The words that say what the topic is about, without question filler. */
@@ -219,6 +303,42 @@ export async function findApprovedReferences(
     }
   }
 
+  // PMC and publisher copies of the PubMed studies (free look-ups). Approved sites that still have no
+  // candidate at all get one extra search limited to just those sites, so each approved site can
+  // supply a reference.
+  const studyUrls = [...candidates.values()].filter((c) => c.abstract).map((c) => c.url);
+  const alternates = await studyLinks(studyUrls, AbortSignal.timeout(15000)).catch(() => new Map<string, string[]>());
+  const sites = [...new Set(input.approved.map((a) => a.trim()).filter(Boolean))];
+  const covered = new Set(
+    [...candidates.values()].flatMap((c) => [c.url, ...(alternates.get(c.url) || [])]).map((u) => siteOf(u, sites)).filter(Boolean)
+  );
+  const emptyDomains = [...new Set(sites.filter((s) => !covered.has(s)).flatMap((s) => parseApproved([s]).domains.concat(parseApproved([s]).prefixes.map((p) => p.split('/')[0]))))].filter(
+    (d) => !NCBI.test(d)
+  );
+  if (emptyDomains.length) {
+    try {
+      const res = await webSearch(
+        info,
+        searchPrompt(input.topic, input.audience, emptyDomains, [...candidates.values()].map((c) => c.url), emptyDomains.length),
+        { allowedDomains: emptyDomains, signal: AbortSignal.timeout(timeoutMs) }
+      );
+      usage = addUsage(usage, res.usage);
+      searchQueries.push(...res.searchQueries);
+      const notes = notesBySource(res.text, res.sources);
+      for (const s of res.sources) {
+        const key = normUrl(s.url);
+        if (candidates.has(key)) continue;
+        if (!isApproved(s.url, input.approved)) {
+          rejected.push({ url: s.url, title: s.title, reason: 'Not on an approved site.' });
+          continue;
+        }
+        candidates.set(key, { title: s.title, url: s.url, domain: s.domain, note: notes.get(s.url), fromSearch: true });
+      }
+    } catch (err: any) {
+      console.warn('Search of the remaining approved sites failed:', err?.message || err);
+    }
+  }
+
   // Open every candidate and confirm the topic is on the page.
   // PubMed studies were already checked by reading their abstracts.
   const pageMeta = new Map<string, CitationMeta | null>();
@@ -255,5 +375,9 @@ export async function findApprovedReferences(
   references.sort((a, b) => rank[a.checkedBy] - rank[b.checkedBy]);
   references.forEach((r, i) => (r.id = i + 1));
   const cited = await withCitations(references, pageMeta, AbortSignal.timeout(15000));
-  return { references: cited, rejected, searchQueries, usage };
+  // Spread the references over the approved sites: a PubMed study can also be cited from its PMC or
+  // publisher page when that site is approved, so every approved site gets a reference where possible.
+  const spread = spreadAcrossSites(cited, input.approved, alternates);
+  spread.forEach((r, i) => (r.id = i + 1));
+  return { references: spread, rejected, searchQueries, usage };
 }

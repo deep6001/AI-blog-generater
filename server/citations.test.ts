@@ -116,3 +116,10 @@ test('contentIssues flags an article that keeps saying what is not known', () =>
   const balanced = md.replace(/Evidence does not establish how often this happens in practice for most people\./g, fact.replace('52', '40'));
   assert.doesNotMatch(contentIssues(balanced).join('\n'), /what is not known/);
 });
+
+test('doi.org links give their DOI; other links do not', async () => {
+  const { doiOf } = await import('./citations');
+  assert.equal(doiOf('https://doi.org/10.1097/j.jcro.0000000000000180'), '10.1097/j.jcro.0000000000000180');
+  assert.equal(doiOf('https://dx.doi.org/10.1016/j.ophtha.2020.01.001.'), '10.1016/j.ophtha.2020.01.001');
+  assert.equal(doiOf('https://pubmed.ncbi.nlm.nih.gov/35412922/'), null);
+});

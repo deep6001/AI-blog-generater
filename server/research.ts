@@ -218,6 +218,7 @@ ${approvedList}
 - For each reference, copy its "Cite as" text exactly. Never change or guess authors, years or journal names.
 - Prefer facts the approved references support, and name the organisation or study they come from.
 - Facts from other research sources may be used as background, written without a citation.
+- Spread the references over the different approved websites: take one reference from each website before taking a second from any website. They are listed in that order, so use them in order from R1.
 - If there are fewer approved references than the reference count, list only those. Never invent or pad references.`
     : `
 - Any reference you list must be one of the Sources above, with its exact URL. Never invent studies, authors, journals, figures or links.

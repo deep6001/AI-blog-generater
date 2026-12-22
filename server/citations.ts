@@ -165,12 +165,39 @@ export function harvard(meta: CitationMeta | undefined, fallbackTitle: string, u
   return `${lead} ‘${title}’, ${journal}${volume}${pages}. Available at: ${url}`;
 }
 
+/** The DOI in a doi.org link, e.g. "10.1097/j.jcro.0000000000000180". */
+export function doiOf(url: string): string | null {
+  const m = url.match(/^https?:\/\/(?:dx\.)?doi\.org\/(10\.\d{4,9}\/[^\s?#]+)/i);
+  return m ? decodeURIComponent(m[1]).replace(/[).,]+$/, '') : null;
+}
+
+/**
+ * Replaces doi.org links with the paper's PubMed page, which the samples use. A DOI that PubMed
+ * does not index keeps its doi.org link.
+ */
+export async function pubmedForDois<T extends { url: string }>(sources: T[], signal?: AbortSignal): Promise<T[]> {
+  return Promise.all(
+    sources.map(async (s) => {
+      const doi = doiOf(s.url);
+      if (!doi) return s;
+      try {
+        const res = await ncbiGet('esearch.fcgi', { db: 'pubmed', term: `${doi}[doi]`, retmode: 'json' }, signal);
+        const ids: string[] = res ? (await res.json())?.esearchresult?.idlist || [] : [];
+        return ids.length === 1 ? { ...s, url: `https://pubmed.ncbi.nlm.nih.gov/${ids[0]}/` } : s;
+      } catch {
+        return s;
+      }
+    })
+  );
+}
+
 /** Adds a ready-to-copy Harvard citation to each source. Page meta can be passed in when already fetched. */
 export async function withCitations<T extends { title: string; url: string }>(
   sources: T[],
   pageMeta: Map<string, CitationMeta | null> = new Map(),
   signal?: AbortSignal
 ): Promise<(T & { citation: string })[]> {
+  sources = await pubmedForDois(sources, signal);
   const ncbi = await ncbiMeta(
     sources.map((s) => s.url),
     signal

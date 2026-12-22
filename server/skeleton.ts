@@ -1,4 +1,4 @@
-import { voiceRule } from './voice';
+import { voiceRule, youSectionRule } from './voice';
 import { checklistRule } from './coverage';
 import { evidenceRule, DEFAULT_EVIDENCE, REFERENCE_PRIORITY, sourceKind, type Evidence } from './evidence';
 // Builds the article on the sample's exact blueprint. The sample outline (from sampleDoc.ts) becomes a
@@ -183,6 +183,8 @@ export interface FillOptions {
   research?: string;
   /** Focus keyword for the second paragraph of Final Thoughts. */
   focusKeyword?: string;
+  /** Approved websites the references must be spread over (one reference from each). */
+  referenceSites?: string[];
   /** Problems the final check found in the current version (the draft); the refill must fix them. */
   fixes?: string[];
   draft: string;
@@ -222,7 +224,8 @@ ${opts.voice ? `- ${voiceRule(opts.voice)}
 - Use only facts from the draft and its sources. Do not invent studies, figures or references.
 - ${evidenceRule(opts.evidence || DEFAULT_EVIDENCE, target)}
 - ${REFERENCE_PRIORITY}
-${opts.focusKeyword?.trim() ? `- final_thoughts.paragraphs[1] (the second paragraph) must use the focus keyword "${opts.focusKeyword.trim()}" word for word, in a natural sentence.\n` : ''}${opts.checklist?.length ? `- ${checklistRule(opts.checklist)}\n` : ''}${cite.length ? `- references: choose from these and copy the "Cite as" text exactly:\n${cite.map((s) => `  - [${sourceKind(s.url, `${s.title} ${s.citation || ''}`)}] ${s.citation || `${s.title}. Available at: ${s.url}`}`).join('\n')}\n` : '- references: copy them from the draft exactly.\n'}${
+- ${youSectionRule()}
+${opts.focusKeyword?.trim() ? `- final_thoughts.paragraphs[1] (the second paragraph) must use the focus keyword "${opts.focusKeyword.trim()}" word for word, in a natural sentence.\n` : ''}${opts.checklist?.length ? `- ${checklistRule(opts.checklist)}\n` : ''}${opts.referenceSites?.length ? `- references: include at least one reference from EACH of these websites before using a second from any of them: ${opts.referenceSites.join(', ')}.\n` : ''}${cite.length ? `- references: choose from these and copy the "Cite as" text exactly:\n${cite.map((s) => `  - [${sourceKind(s.url, `${s.title} ${s.citation || ''}`)}] ${s.citation || `${s.title}. Available at: ${s.url}`}`).join('\n')}\n` : '- references: copy them from the draft exactly.\n'}${
     opts.internalLinks?.trim()
       ? `- Put this internal link inside a natural sentence in the last Final Thoughts paragraph, as a Markdown link [anchor](url):\n${opts.internalLinks.trim()}\n`
       : ''

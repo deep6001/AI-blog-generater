@@ -18,6 +18,8 @@ const { checkLayout, dedupeReferences, finalizeArticle, specFromOutline } = awai
 const { blueprintFromOutline, buildFromBlueprint, fillPrompt } = await import('./server/skeleton');
 const { checklistFromBrief } = await import('./server/coverage');
 const { DEFAULT_EVIDENCE } = await import('./server/evidence');
+const { siteOf } = await import('./server/references');
+const { YOU_PER_SECTION, youSectionRule } = await import('./server/voice');
 const { wordRange } = await import('./server/guidelines');
 type ModelInfo = import('./server/llm').ModelInfo;
 type GuidelineInput = import('./server/guidelines').GuidelineInput;
@@ -165,6 +167,7 @@ app.post('/api/generate-step', requireUser, async (req, res) => {
     prompt +
     (profile ? guidelinesContext(profile, Number(targetWordCount) || 0) : '') +
     (hasResearch ? researchContext(research) : '') +
+    `\n\n## Speaking to the reader\n${youSectionRule()}` +
     (typeof keyword === 'string' && keyword.trim()
       ? `\n\n## Focus keyword\nIf you write the Final Thoughts section, use the focus keyword "${keyword.trim()}" word for word, in a natural sentence, in its second paragraph.`
       : '');
@@ -242,12 +245,15 @@ app.post('/api/finalize', requireUser, async (req, res) => {
   });
   // Real articles are always held to an evidence bar: the sample's, or a sensible default.
   spec.evidence ??= DEFAULT_EVIDENCE;
+  spec.youPerSection = YOU_PER_SECTION;
   spec.mustCover = checklistFromBrief(typeof brief === 'string' ? brief : '');
   spec.focusKeyword = typeof keyword === 'string' ? keyword.trim().slice(0, 120) : '';
   spec.topic = typeof topic === 'string' ? topic : '';
   const validSources = Array.isArray(sources)
     ? sources
         .filter((s: any) => typeof s?.url === 'string')
+        // Short Harvard forbids doi.org links; sources still on doi.org (not in PubMed) are not offered as references.
+        .filter((s: any) => !(spec.noDoiLinks && /^https?:\/\/(dx\.)?doi\.org\//i.test(s.url)))
         .map((s: any) => ({
           title: String(s.title || s.url),
           url: s.url,
@@ -260,6 +266,8 @@ app.post('/api/finalize', requireUser, async (req, res) => {
     spec.approvedSources = approved;
     // Only as many references as the approved sites could provide.
     spec.minReferences = Math.min(spec.minReferences, validSources.length);
+    // Approved sites that have a checked reference: the references must include one from each.
+    spec.referenceSites = approved.filter((a: string) => validSources.some((s) => siteOf(s.url, approved) === a));
   }
 
   try {
@@ -286,6 +294,7 @@ app.post('/api/finalize', requireUser, async (req, res) => {
         evidence: spec.evidence,
         checklist: spec.mustCover,
         focusKeyword: spec.focusKeyword,
+        referenceSites: spec.referenceSites,
         research: typeof brief === 'string' ? brief.slice(0, 16000) : undefined,
       };
       const built = await buildFromBlueprint(

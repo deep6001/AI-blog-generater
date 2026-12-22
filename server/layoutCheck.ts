@@ -1,5 +1,5 @@
-import { isApproved } from './references';
-import { voiceFromOutline, voiceIssue, type Voice } from './voice';
+import { isApproved, siteOf } from './references';
+import { voiceFromOutline, voiceIssue, youSectionIssue, type Voice } from './voice';
 import { coverageIssue } from './coverage';
 import { evidenceFromOutline, evidenceIssues, type Evidence } from './evidence';
 import { describeBlocks, patternsFromOutline, patternsText, specialsOf, type PatternBlock, type SamplePatterns, type SectionPattern } from './samplePatterns';
@@ -30,8 +30,12 @@ export interface LayoutSpec {
   voice?: Voice | null;
   /** The sample's use of figures and named guidance; the live final check falls back to a default bar. */
   evidence?: Evidence | null;
+  /** Minimum "you/your" uses in every section (live articles only). */
+  youPerSection?: number;
   /** Focus keyword that must appear in the second paragraph of Final Thoughts. */
   focusKeyword?: string;
+  /** Approved sites that have checked references available; the references must include one from each. */
+  referenceSites?: string[];
   /** Questions the research says the article must answer, and the topic (to ignore its own words). */
   mustCover?: string[];
   topic?: string;
@@ -527,6 +531,16 @@ export function checkLayout(markdown: string, spec: LayoutSpec): LayoutReport {
           .join(' | ')}`
       );
     }
+    // One reference from each approved site that has a checked reference, up to the reference count.
+    const sites = spec.referenceSites || [];
+    const usedSites = new Set(urls.map((u) => siteOf(u!, spec.approvedSources!)).filter(Boolean));
+    const missingSites = sites.filter((s) => !usedSites.has(s));
+    const need = Math.min(sites.length, Math.max(spec.minReferences, refs.length));
+    if (usedSites.size < need && missingSites.length) {
+      issues.push(
+        `Spread the references over the approved websites: add one approved reference from each of ${missingSites.join(', ')} (replacing a second reference from a website already used).`
+      );
+    }
   }
 
   if (spec.internalLinkUrls.length) {
@@ -545,6 +559,8 @@ export function checkLayout(markdown: string, spec: LayoutSpec): LayoutReport {
   if (spec.evidence) issues.push(...evidenceIssues(markdown, spec.evidence));
   const voice = voiceIssue(markdown, spec.voice ?? null);
   if (voice) issues.push(voice);
+  const youSections = spec.youPerSection ? youSectionIssue(markdown, spec.youPerSection) : null;
+  if (youSections) issues.push(youSections);
   return { wordCount, issues };
 }
 

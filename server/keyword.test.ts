@@ -39,3 +39,38 @@ test('no keyword or no Final Thoughts section means no check, and checkLayout re
   spec.focusKeyword = 'forceps delivery recovery';
   assert.match(checkLayout(article('Speak to your midwife.'), spec).issues.join('\n'), /focus keyword "forceps delivery recovery"/);
 });
+
+test('every section must say "you" at least 4 times; References are not counted', async () => {
+  const { youCounts, youSectionIssue } = await import('./voice');
+  const md = `# Title
+
+You may notice that your eyes change, and you can ask your surgeon.
+
+## Recovery
+
+Recovery takes time. Your vision may blur.
+
+## References
+
+1. NHS (2024) X. Available at: https://www.nhs.uk/x
+`;
+  assert.deepEqual(youCounts(md).map((c) => [c.section, c.count]), [['Introduction', 4], ['Recovery', 1]]);
+  assert.match(youSectionIssue(md)!, /Too few in: "Recovery" \(1\)/);
+  assert.equal(youSectionIssue(md.replace('Recovery takes time.', 'You will heal, you can rest and your eye settles.')), null);
+});
+
+test('references are spread over the approved sites, moving PubMed studies to PMC or publisher pages', async () => {
+  const { spreadAcrossSites } = await import('./references');
+  const approved = ['https://www.nhs.uk', 'https://www.mdpi.com', 'https://pubmed.ncbi.nlm.nih.gov', 'https://pmc.ncbi.nlm.nih.gov'];
+  const pm = (n: number) => ({ url: `https://pubmed.ncbi.nlm.nih.gov/${n}/`, citation: `A (2024) 'S${n}'. Available at: https://pubmed.ncbi.nlm.nih.gov/${n}/` });
+  const refs = [pm(1), pm(2), pm(3), { url: 'https://www.nhs.uk/x', citation: 'NHS (2024) X. Available at: https://www.nhs.uk/x' }];
+  const alternates = new Map([
+    ['https://pubmed.ncbi.nlm.nih.gov/1/', ['https://pmc.ncbi.nlm.nih.gov/articles/PMC1/']],
+    ['https://pubmed.ncbi.nlm.nih.gov/2/', ['https://www.mdpi.com/a/1']],
+  ]);
+  const out = spreadAcrossSites(refs, approved, alternates);
+  const hosts = out.map((r) => new URL(r.url).hostname);
+  assert.deepEqual(new Set(hosts), new Set(['www.nhs.uk', 'www.mdpi.com', 'pubmed.ncbi.nlm.nih.gov', 'pmc.ncbi.nlm.nih.gov']));
+  const moved = out.find((r) => r.url === 'https://www.mdpi.com/a/1')!;
+  assert.match(moved.citation!, /Available at: https:\/\/www\.mdpi\.com\/a\/1$/);
+});
