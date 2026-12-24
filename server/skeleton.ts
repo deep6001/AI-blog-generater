@@ -1,5 +1,6 @@
 import { voiceRule, youSectionRule } from './voice';
 import { checklistRule } from './coverage';
+import { QUALITY_RULES } from './quality';
 import { evidenceRule, DEFAULT_EVIDENCE, REFERENCE_PRIORITY, sourceKind, type Evidence } from './evidence';
 // Builds the article on the sample's exact blueprint. The sample outline (from sampleDoc.ts) becomes a
 // fixed list of slots: every section in order, with its exact paragraphs, callout labels, table and
@@ -181,6 +182,8 @@ export interface FillOptions {
   checklist?: string[];
   /** The research brief, for facts on checklist questions the draft did not cover. */
   research?: string;
+  /** The exact title the user typed; the H1 is set to it. */
+  title?: string;
   /** Focus keyword for the second paragraph of Final Thoughts. */
   focusKeyword?: string;
   /** Approved websites the references must be spread over (one reference from each). */
@@ -202,6 +205,7 @@ export function fillPrompt(opts: FillOptions, only?: FillScope, written?: { numb
   const scale = target / Math.max(1, blueprintWords(bp));
   const listStyles = bp.body.flatMap((b) => b.slots).filter((s) => s.kind === 'list') as Extract<Slot, { kind: 'list' }>[];
   const cite = (opts.sources || []).filter((s) => s.citation || s.url);
+  const refCount = bp.closing.find((c) => c.kind === 'references')?.count ?? 5;
   const partial = only
     ? `\nYOU ARE FILLING ONLY PART OF THE ARTICLE. The template below holds just the parts still needed.${
         written?.length
@@ -217,15 +221,15 @@ Below is a JSON template. It has exactly the sections, paragraphs, callouts, tab
 - Choose the topic of each section so the questions read in a natural order (basic questions first) and each section's content suits its shape: put the comparison in the table section and the several-item content (risks, options, side effects) in the list section.
 - Paragraph lengths are given in words; follow them closely. The whole article must be between ${opts.minWords} and ${opts.maxWords} words (aim for about ${target}), excluding references.
 - Headings: Title Case like the sample, with short joining words (a, an, and, at, for, in, of, on, or, the, to) in lower case. Section headings are reader questions except the table section's, which is a short descriptive title.
-${listStyles.some((s) => s.style === 'bold') ? '- List items: "term" is the bold lead-in, "text" the explanation.\n' : ''}${listStyles.some((s) => s.style !== 'bold') ? '- List items: "term" is a plain lead-in written before a colon, "text" the explanation.\n' : ''}- Say each point once across the whole article; do not repeat a study, caveat or warning in several places.
-${opts.voice ? `- ${voiceRule(opts.voice)}
+${listStyles.some((s) => s.style === 'bold') ? '- List items: "term" is the bold lead-in, "text" the explanation.\n' : ''}${listStyles.some((s) => s.style !== 'bold') ? '- List items: "term" is a plain lead-in written before a colon, "text" the explanation.\n' : ''}${opts.voice ? `- ${voiceRule(opts.voice)}
 ` : ''}- Answer each section's question directly with what IS known first (study findings with figures, what happens in practice, who it suits). Mention a limit of the evidence briefly and only where it matters; do not end every section with what is not known.
 - Cover the concrete situations readers ask about in the draft's research (for example complications, over- or under-correction, what happens next), not only general statements.
 - Use only facts from the draft and its sources. Do not invent studies, figures or references.
 - ${evidenceRule(opts.evidence || DEFAULT_EVIDENCE, target)}
 - ${REFERENCE_PRIORITY}
 - ${youSectionRule()}
-${opts.focusKeyword?.trim() ? `- final_thoughts.paragraphs[1] (the second paragraph) must use the focus keyword "${opts.focusKeyword.trim()}" word for word, in a natural sentence.\n` : ''}${opts.checklist?.length ? `- ${checklistRule(opts.checklist)}\n` : ''}${opts.referenceSites?.length ? `- references: include at least one reference from EACH of these websites before using a second from any of them: ${opts.referenceSites.join(', ')}.\n` : ''}${cite.length ? `- references: choose from these and copy the "Cite as" text exactly:\n${cite.map((s) => `  - [${sourceKind(s.url, `${s.title} ${s.citation || ''}`)}] ${s.citation || `${s.title}. Available at: ${s.url}`}`).join('\n')}\n` : '- references: copy them from the draft exactly.\n'}${
+${QUALITY_RULES.map((r) => `- ${r}`).join('\n')}
+${opts.title ? `- title: use exactly "${opts.title}" (the client's title; do not reword it).\n` : ''}${opts.focusKeyword?.trim() ? `- final_thoughts.paragraphs[1] (the second paragraph) must use the focus keyword "${opts.focusKeyword.trim()}" word for word, in a natural sentence.\n` : ''}${opts.checklist?.length ? `- ${checklistRule(opts.checklist)}\n` : ''}${opts.referenceSites?.length ? `- references: exactly ${refCount} numbered references (never more), each from a different website of these where possible, before using a second from any website: ${opts.referenceSites.join(', ')}.\n` : ''}${cite.length ? `- references: choose from these and copy the "Cite as" text exactly:\n${cite.map((s) => `  - [${sourceKind(s.url, `${s.title} ${s.citation || ''}`)}] ${s.citation || `${s.title}. Available at: ${s.url}`}`).join('\n')}\n` : '- references: copy them from the draft exactly.\n'}${
     opts.internalLinks?.trim()
       ? `- Put this internal link inside a natural sentence in the last Final Thoughts paragraph, as a Markdown link [anchor](url):\n${opts.internalLinks.trim()}\n`
       : ''
@@ -238,7 +242,15 @@ ${opts.rules ? `\nCLIENT WRITING RULES (for wording and tone; the template decid
 Reply with ONLY the completed JSON, no code fences or comments.
 
 TEMPLATE:
-${JSON.stringify(template(bp, scale, only), null, 2)}
+${JSON.stringify(
+  (() => {
+    const t = template(bp, scale, only);
+    if (opts.title && 'title' in t) t.title = opts.title;
+    return t;
+  })(),
+  null,
+  2
+)}
 
 DRAFT ARTICLE:
 ${opts.draft}${opts.research ? `\n\nRESEARCH NOTES (use these facts, figures and named guidance for questions the draft does not answer):\n${opts.research}` : ''}`;

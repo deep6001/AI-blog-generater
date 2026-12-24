@@ -290,6 +290,7 @@ export const ExecutionStudio: React.FC<ExecutionStudioProps> = ({
             (modelCatalog.approvedReferenceCheck === false ? undefined : research?.approvedReferences) ?? research?.sources ?? [],
           brief: research?.brief,
           topic: research?.topic,
+          title: inputTopic,
           keyword: focusKeyword.trim() || undefined,
           approvedSources: research?.approvedReferences ? research.approvedSources : undefined,
         }),
@@ -367,6 +368,7 @@ export const ExecutionStudio: React.FC<ExecutionStudioProps> = ({
             guidelines: guidelines ? guidelinePayload(guidelines) : undefined,
             targetWordCount: project.targetWordCount,
             keyword: focusKeyword.trim() || undefined,
+            title: inputTopic,
             research: research && {
               brief: research.brief,
               sources: research.sources,

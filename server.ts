@@ -14,13 +14,9 @@ const { guidelinesContext, runQaReview } = await import('./server/guidelines');
 const { summariseSampleDocx } = await import('./server/sampleDoc');
 const { requireUser } = await import('./server/auth');
 const { AdminError, createUser, listUsers, requireSuperAdmin, setAccess, setPassword } = await import('./server/admin');
-const { checkLayout, dedupeReferences, finalizeArticle, specFromOutline } = await import('./server/layoutCheck');
-const { blueprintFromOutline, buildFromBlueprint, fillPrompt } = await import('./server/skeleton');
-const { checklistFromBrief } = await import('./server/coverage');
-const { DEFAULT_EVIDENCE } = await import('./server/evidence');
-const { siteOf } = await import('./server/references');
-const { YOU_PER_SECTION, youSectionRule } = await import('./server/voice');
-const { wordRange } = await import('./server/guidelines');
+const { youSectionRule } = await import('./server/voice');
+const { QUALITY_RULES, exactTitle } = await import('./server/quality');
+const { runFinalize } = await import('./server/finalize');
 type ModelInfo = import('./server/llm').ModelInfo;
 type GuidelineInput = import('./server/guidelines').GuidelineInput;
 
@@ -152,7 +148,8 @@ app.post('/api/research', requireUser, async (req, res) => {
 });
 
 app.post('/api/generate-step', requireUser, async (req, res) => {
-  const { prompt, systemInstruction, temperature = 0.7, research, guidelines, targetWordCount, model, keyword } = req.body;
+  const { prompt, systemInstruction, temperature = 0.7, research, guidelines, targetWordCount, model, keyword, title } = req.body;
+  const articleTitle = exactTitle(typeof title === 'string' ? title : '');
   if (!prompt || typeof prompt !== 'string') {
     res.status(400).json({ error: 'Missing prompt parameter.' });
     return;
@@ -168,6 +165,8 @@ app.post('/api/generate-step', requireUser, async (req, res) => {
     (profile ? guidelinesContext(profile, Number(targetWordCount) || 0) : '') +
     (hasResearch ? researchContext(research) : '') +
     `\n\n## Speaking to the reader\n${youSectionRule()}` +
+    `\n\n## Quality rules\n${QUALITY_RULES.map((r) => `- ${r}`).join('\n')}` +
+    (articleTitle ? `\n\n## Title\nIf you write the article's H1 title, use exactly: ${articleTitle}` : '') +
     (typeof keyword === 'string' && keyword.trim()
       ? `\n\n## Focus keyword\nIf you write the Final Thoughts section, use the focus keyword "${keyword.trim()}" word for word, in a natural sentence, in its second paragraph.`
       : '');
@@ -226,113 +225,21 @@ app.post('/api/qa-review', requireUser, async (req, res) => {
 
 // Final check: compare the finished article with the sample template and word range, and correct it.
 app.post('/api/finalize', requireUser, async (req, res) => {
-  const { article, guidelines, targetWordCount, sources, approvedSources, model, brief, topic, keyword } = req.body;
+  const { article, guidelines, targetWordCount, sources, approvedSources, model, brief, topic, keyword, title } = req.body;
   if (!article || typeof article !== 'string') {
     res.status(400).json({ error: 'Missing article.' });
     return;
   }
   const info = await modelOrError(res, model, '/api/finalize');
   if (!info) return;
-
-  const profile = toGuidelineInput(guidelines);
-  const [minWords, maxWords] = wordRange(profile, Number(targetWordCount) || 0);
-  const spec = specFromOutline(profile?.sampleOutline, {
-    minWords,
-    maxWords,
-    minReferences: profile?.referenceCount || 5,
-    noDoiLinks: (profile?.referenceStyle ?? 'harvard_short') === 'harvard_short',
-    internalLinkUrls: (profile?.internalLinks.match(/https?:\/\/[^\s|)]+/g) || []).map((u) => u.replace(/[.,]+$/, '')),
-  });
-  // Real articles are always held to an evidence bar: the sample's, or a sensible default.
-  spec.evidence ??= DEFAULT_EVIDENCE;
-  spec.youPerSection = YOU_PER_SECTION;
-  spec.mustCover = checklistFromBrief(typeof brief === 'string' ? brief : '');
-  spec.focusKeyword = typeof keyword === 'string' ? keyword.trim().slice(0, 120) : '';
-  spec.topic = typeof topic === 'string' ? topic : '';
-  const validSources = Array.isArray(sources)
-    ? sources
-        .filter((s: any) => typeof s?.url === 'string')
-        // Short Harvard forbids doi.org links; sources still on doi.org (not in PubMed) are not offered as references.
-        .filter((s: any) => !(spec.noDoiLinks && /^https?:\/\/(dx\.)?doi\.org\//i.test(s.url)))
-        .map((s: any) => ({
-          title: String(s.title || s.url),
-          url: s.url,
-          citation: typeof s.citation === 'string' ? s.citation : undefined,
-        }))
-    : [];
-  const approved =
-    APPROVED_REFERENCE_CHECK && Array.isArray(approvedSources) ? approvedSources.filter((s: unknown) => typeof s === 'string') : [];
-  if (approved.length) {
-    spec.approvedSources = approved;
-    // Only as many references as the approved sites could provide.
-    spec.minReferences = Math.min(spec.minReferences, validSources.length);
-    // Approved sites that have a checked reference: the references must include one from each.
-    spec.referenceSites = approved.filter((a: string) => validSources.some((s) => siteOf(s.url, approved) === a));
-  }
-
   try {
-    const deadline = AbortSignal.timeout(QA_TIMEOUT_MS * 4); // blueprint fill plus up to 5 correction passes
-    const complete = async (prompt: string, temperature = 0.3) => (await generate(info, { prompt, temperature, signal: deadline })).text;
-
-    // With a sample, rebuild the draft on the sample's exact blueprint first, so the layout matches by
-    // construction. The checks and correction passes below then deal with wording and length.
-    let draft = article;
-    let builtFromSample = false;
-    const bp = blueprintFromOutline(profile?.sampleOutline);
-    let fill: Parameters<typeof fillPrompt>[0] | null = null;
-    if (bp) {
-      fill = {
-        bp,
-        draft: article,
-        minWords,
-        maxWords,
-        sampleWords: profile?.sampleWordCount,
-        rules: profile?.writingRules,
-        internalLinks: profile?.internalLinks,
-        sources: validSources,
-        voice: spec.voice,
-        evidence: spec.evidence,
-        checklist: spec.mustCover,
-        focusKeyword: spec.focusKeyword,
-        referenceSites: spec.referenceSites,
-        research: typeof brief === 'string' ? brief.slice(0, 16000) : undefined,
-      };
-      const built = await buildFromBlueprint(
-        bp,
-        (only, written) => fillPrompt(fill!, only, written),
-        (prompt) => complete(prompt, 0.2)
-      );
-      if (!('problems' in built)) {
-        draft = built.article;
-        builtFromSample = true;
-      } else {
-        console.warn('Could not fit the article to the sample blueprint:', built.problems.slice(0, 5).join(' | '));
-      }
-    }
-
-    const result = await finalizeArticle(draft, spec, (prompt) => complete(prompt), {
-      sources: validSources,
-      research: typeof brief === 'string' ? brief : undefined,
-    });
-    let final = result;
-    if (bp && builtFromSample && final.issues.length) {
-      const score = (r: { issues: string[]; wordCount: number }) =>
-        r.issues.length * 1000 + Math.max(0, r.wordCount - spec.maxWords, spec.minWords - r.wordCount);
-      for (let round = 0; round < 2 && final.issues.length; round++) {
-        const current = final;
-        const refill = await buildFromBlueprint(
-          bp,
-          (only, written) => fillPrompt({ ...fill!, draft: current.article, fixes: current.issues }, only, written),
-          (prompt) => complete(prompt, 0.2)
-        );
-        if ('problems' in refill) break;
-        const article = dedupeReferences(refill.article, spec.referencesHeading);
-        const report = checkLayout(article, spec);
-        if (score(report) >= score(current)) break;
-        final = { ...current, article, issues: report.issues, wordCount: report.wordCount, passes: current.passes + 1 };
-      }
-    }
-    res.json({ ...final, builtFromSample, range: [minWords, maxWords], model: info.id });
+    const result = await runFinalize(
+      info,
+      { article, profile: toGuidelineInput(guidelines), targetWordCount, sources, approvedSources, brief, topic, title, keyword },
+      // Blueprint fill plus up to 5 correction passes.
+      { approvedReferenceCheck: APPROVED_REFERENCE_CHECK, timeoutMs: QA_TIMEOUT_MS * 4 }
+    );
+    res.json(result);
   } catch (err: any) {
     sendModelError(res, '/api/finalize', err, info);
   }

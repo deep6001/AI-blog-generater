@@ -46,7 +46,7 @@ Produce a research brief in Markdown that a writer will rely on. Use only what y
 The 6 to 10 concrete questions people search for on this topic, phrased as a reader would ask them.
 
 ## Questions this article must answer
-A numbered list of 12 to 18 questions a patient needs answered. Each question is about ONE thing (never a list of topics in one question) and no two ask the same thing. Include, where they apply to the topic: what it is and why it is needed; how it is done; pain relief; the main risks for the patient and how common they are; specific complications (e.g. serious tears); the risks for a baby or partner and how common they are, including specific conditions; what happens immediately after; wound or stitch healing; bladder and bowel problems; pelvic floor recovery; infection and whether antibiotics are given; the warning signs that need urgent help; what happens if it does not work; effects on future treatment or a future pregnancy; emotional recovery and support; and the alternatives.
+A numbered list of 12 to 18 questions a patient needs answered. Each question is about ONE thing (never a list of topics in one question) and no two ask the same thing. Include, where they apply to the topic: what it is and why it is needed; how it is done; pain relief; the main risks for the patient and how common they are; specific complications (e.g. serious tears); the risks for a baby or partner and how common they are, including specific conditions; what happens immediately after; wound or stitch healing; bladder and bowel problems; pelvic floor recovery; infection and whether antibiotics are given; the warning signs that need urgent help; what happens if it does not work; effects on future treatment or a future pregnancy; emotional recovery and support; and the alternatives. For a medicine also: the usual dose and how to take it; missed doses; interactions; and which tests are done and how often.
 
 ## Primary studies on this exact treatment
 Search specifically for original studies (trials, case series, cohort studies) of the exact device, product or treatment named in the topic, including earlier versions of the same device. For each: first author and year, journal, number of participants and how many were treated on the area the topic is about, the protocol (number of sessions and interval), what was measured, the main result with its figures, and the limitations. If there are none for the exact treatment, say so and name the closest studies.
@@ -57,13 +57,25 @@ Bullet points. Each one states a specific finding with its number, who was studi
 ## Official guidance
 What named national or professional bodies relevant to the readers' country say (for UK readers: NHS, NICE, MHRA, GMC or the relevant royal college, e.g. RCOG Green-top Guidelines). Search for them specifically. Name the body, the exact document and number (e.g. "RCOG Green-top Guideline No. 26", "NICE guideline NG194"), its year and what it recommends, with figures where given. Also name any key trial or Cochrane review the guidance relies on.
 
+## Practical clinical details
+The concrete facts a patient needs, from product information (SmPC/EMC, BNF), NHS and NICE pages:
+- For a medicine: the usual UK doses for this use, how and when to take it (food, time of day), what to do about a missed dose, important interactions, and who should not take it.
+- For a procedure or treatment: preparation, anaesthesia, how long it takes, the recovery timeline (day by day, then week by week), when you can drive, work, exercise or travel, and aftercare.
+Give the figures (doses, days, weeks) as the sources state them.
+
+## Monitoring and follow-up
+Which tests or checks are done, how often (e.g. "liver function tests every 2 weeks for the first 3 months, then monthly"), what results lead to a change in treatment, and the usual follow-up appointments. Name the source.
+
+## Safety advice and warning signs
+Warning signs, each with what to do (call 999 or go to A&E, call NHS 111, or contact the team the same day). Safety measures the sources recommend (e.g. a steroid emergency card, sick-day rules, avoiding certain medicines or activities and for how long).
+
 ## Where evidence is weak or disputed
 Claims that are commonly made but poorly supported, and genuine disagreements.
 
 ## Common myths
 Misconceptions with the evidence-based correction.
 
-Use 2 to 4 well-chosen searches, not more.
+Use 3 to 5 well-chosen searches, not more (include the product information or NHS page for the practical details).
 Rules: prefer primary and authoritative sources (peer-reviewed journals, PubMed, government and professional bodies) over blogs and forums. Prefer sources from the last 5 years. Never state a statistic you did not find. If you could not find solid evidence for a section, say so plainly.`;
 }
 

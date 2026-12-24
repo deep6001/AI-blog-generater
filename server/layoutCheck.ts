@@ -1,5 +1,6 @@
 import { isApproved, siteOf } from './references';
 import { voiceFromOutline, voiceIssue, youSectionIssue, type Voice } from './voice';
+import { qualityIssues } from './quality';
 import { coverageIssue } from './coverage';
 import { evidenceFromOutline, evidenceIssues, type Evidence } from './evidence';
 import { describeBlocks, patternsFromOutline, patternsText, specialsOf, type PatternBlock, type SamplePatterns, type SectionPattern } from './samplePatterns';
@@ -30,6 +31,8 @@ export interface LayoutSpec {
   voice?: Voice | null;
   /** The sample's use of figures and named guidance; the live final check falls back to a default bar. */
   evidence?: Evidence | null;
+  /** Check repetition, generic deferrals and caveats, and sentence length (live articles only). */
+  quality?: boolean;
   /** Minimum "you/your" uses in every section (live articles only). */
   youPerSection?: number;
   /** Focus keyword that must appear in the second paragraph of Final Thoughts. */
@@ -551,7 +554,7 @@ export function checkLayout(markdown: string, spec: LayoutSpec): LayoutReport {
     }
   }
 
-  issues.push(...contentIssues(markdown, spec.typicalParaWords));
+  issues.push(...contentIssues(markdown, spec.typicalParaWords, { strictQuality: spec.quality }));
   const keyword = focusKeywordIssue(markdown, spec.focusKeyword);
   if (keyword) issues.push(keyword);
   const coverage = coverageIssue(markdown, spec.mustCover || [], spec.topic);
@@ -561,6 +564,7 @@ export function checkLayout(markdown: string, spec: LayoutSpec): LayoutReport {
   if (voice) issues.push(voice);
   const youSections = spec.youPerSection ? youSectionIssue(markdown, spec.youPerSection) : null;
   if (youSections) issues.push(youSections);
+  if (spec.quality) issues.push(...qualityIssues(markdown));
   return { wordCount, issues };
 }
 
@@ -577,7 +581,7 @@ const contentWords = (s: string) =>
  * different sections, too many "Ask your practitioner" sentences instead of answers, and Evidence
  * or Research callouts that describe studies without any figures.
  */
-export function contentIssues(markdown: string, typicalParaWords = 0): string[] {
+export function contentIssues(markdown: string, typicalParaWords = 0, opts: { strictQuality?: boolean } = {}): string[] {
   const issues: string[] = [];
   const body = markdown.replace(/\r\n/g, '\n').split(/\n(?=##\s+(Myth vs Fact|Key Takeaways|Frequently Asked Questions|Final Thoughts|References))/i)[0];
   const sections = body.split(/\n(?=##\s)/).map((s) => ({
@@ -622,7 +626,8 @@ export function contentIssues(markdown: string, typicalParaWords = 0): string[] 
     .map((t) => t.replace(/^[-*]\s+/, '').replace(/\*\*[^*]*\*\*:?\s*/g, '').trim())
     .filter((t) => /[a-z]/i.test(t));
   const asks = all.filter((t) => /^(Ask|You (can|could|may want to|might) ask|It is worth asking)\b/i.test(t)).length;
-  if (asks > Math.max(6, all.length * 0.06)) {
+  // With the stricter quality checks on (quality.ts), they report deferrals and caveats instead.
+  if (!opts.strictQuality && asks > Math.max(6, all.length * 0.06)) {
     issues.push(
       `${asks} sentences tell the reader to ask the practitioner. Keep at most ${Math.max(4, Math.floor(all.length * 0.04))}; replace the others with the actual information (what the evidence shows, typical numbers, who it suits, what to expect).`
     );
@@ -633,7 +638,7 @@ export function contentIssues(markdown: string, typicalParaWords = 0): string[] 
     /\b(does not establish|do not establish|did not establish|not established|cannot (?:be )?guarantee[d]?|cannot be promised|cannot (?:confirm|predict|establish|identify|show|tell)|cannot be predicted|not necessarily|remains? uncertain|evidence is limited|limited evidence|little (?:published )?research|is not (?:yet )?known|no (?:reliable|direct) (?:figures|evidence))\b/gi;
   const hedges: string[] = body.match(HEDGE) ?? [];
   const longSentences = all.filter((t) => t.split(/\s+/).length > 4).length;
-  if (hedges.length > Math.max(6, longSentences * 0.05)) {
+  if (!opts.strictQuality && hedges.length > Math.max(6, longSentences * 0.05)) {
     const top = Object.entries(
       hedges.reduce<Record<string, number>>((m, h) => ((m[h.toLowerCase()] = (m[h.toLowerCase()] || 0) + 1), m), {})
     )
